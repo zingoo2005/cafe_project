@@ -377,6 +377,43 @@ class BackendApiTest extends TestCase
         $this->withToken($token)->deleteJson("/api/posts/{$postId}")->assertOk();
     }
 
+    public function test_users_can_list_all_of_their_posts_on_their_profile(): void
+    {
+        $user = User::factory()->create();
+        $otherUser = User::factory()->create();
+
+        $publishedPost = Post::factory()->create([
+            'user_id' => $user->id,
+            'status' => 'published',
+            'rating' => 5,
+            'images' => ['posts/profile-photo.jpg'],
+        ]);
+        $pendingPost = Post::factory()->create([
+            'user_id' => $user->id,
+            'status' => 'pending',
+        ]);
+        Post::factory()->create([
+            'user_id' => $otherUser->id,
+            'status' => 'published',
+        ]);
+
+        $this->getJson('/api/my/posts')->assertUnauthorized();
+
+        $response = $this->withToken($this->tokenFor($user))
+            ->getJson('/api/my/posts')
+            ->assertOk()
+            ->assertJsonPath('data.total', 2);
+
+        $profilePosts = $response->json('data.data');
+        $this->assertEqualsCanonicalizing(
+            [$publishedPost->id, $pendingPost->id],
+            array_column($profilePosts, 'id')
+        );
+        $publishedProfilePost = collect($profilePosts)
+            ->firstWhere('id', $publishedPost->id);
+        $this->assertSame('posts/profile-photo.jpg', $publishedProfilePost['images'][0]);
+    }
+
     public function test_community_posts_reuse_matching_user_submitted_cafes(): void
     {
         $user = User::factory()->create();

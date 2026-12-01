@@ -29,6 +29,19 @@ class PostController extends Controller
         ]);
     }
 
+    public function mine(Request $request): JsonResponse
+    {
+        return response()->json([
+            'data' => $request->user()->posts()
+                ->with([
+                    'user:id,name',
+                    'cafe:id,name,township,area,status',
+                ])
+                ->latest()
+                ->paginate(12),
+        ]);
+    }
+
     /**
      * Display a single post.
      */

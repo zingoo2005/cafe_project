@@ -10,10 +10,17 @@ export default function CafeCard({
   isFavourite,
   onToggleFavourite
 }) {
-  const [imageFailed, setImageFailed] = useState(false)
+  const [failedImages, setFailedImages] = useState([])
   const communityPosts = cafe.community_posts || []
   const previewPost = communityPosts[0]
-  const image = previewPost?.image || previewPost?.images?.[0] || cafe.image
+  const imageCandidates = [...new Set([
+    ...communityPosts.flatMap((post) => [
+      post.image,
+      ...(Array.isArray(post.images) ? post.images : []),
+    ]),
+    cafe.image,
+  ].filter(Boolean))]
+  const image = imageCandidates.find((candidate) => !failedImages.includes(candidate))
   const previewTags = previewPost
     ? getPostPreviewTags(previewPost.purposes || [], previewPost.attraction_factors || [])
     : null
@@ -21,12 +28,14 @@ export default function CafeCard({
   return (
     <article className="group overflow-hidden rounded-2xl border border-coffee-100 bg-white shadow-sm transition hover:-translate-y-1 hover:shadow-xl hover:shadow-coffee-900/8">
       <div className="relative h-52 overflow-hidden">
-        {image && !imageFailed ? (
+        {image ? (
           <img
             src={mediaUrl(image)}
             alt={cafe.name}
             className="size-full object-cover transition duration-500 group-hover:scale-105"
-            onError={() => setImageFailed(true)}
+            onError={() => setFailedImages((current) => (
+              current.includes(image) ? current : [...current, image]
+            ))}
           />
         ) : <div className="grid size-full place-items-center bg-coffee-50 text-sm text-stone-500">No image available</div>}
 
@@ -69,9 +78,11 @@ export default function CafeCard({
           </p>
         )}
 
-        <p className="mt-3 line-clamp-2 text-sm leading-6 text-stone-600">
-          {cafe.description}
-        </p>
+        {cafe.description && (
+          <p className="mt-3 line-clamp-2 text-sm leading-6 text-stone-600">
+            {cafe.description}
+          </p>
+        )}
 
         {previewPost && (
           <div className="mt-4 border-t border-coffee-100 pt-3">

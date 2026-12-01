@@ -261,7 +261,9 @@ export default function Home({ favourites = [], onToggleFavourite }) {
                   <CafeCard
                     key={cafe.id}
                     cafe={{ ...cafe, community_posts: getCommunityPostsForCafe(cafe) }}
-                    isFavourite={favourites.includes(cafe.id)}
+                    isFavourite={favourites.some(
+                      (id) => String(id) === String(cafe.id)
+                    )}
                     onToggleFavourite={onToggleFavourite}
                   />
                 ))}

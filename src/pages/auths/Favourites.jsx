@@ -3,7 +3,8 @@ import { useEffect, useState } from 'react'
 import { Coffee, Heart } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import CafeCard from '../../components/CafeCard'
-import { favoriteApi } from '../../api/cafes'
+import { favoriteApi, postApi } from '../../api/cafes'
+import { groupCommunityPostsByCafe } from '../../utils/communityPosts'
 
 export default function Favourites({
   user,
@@ -13,38 +14,85 @@ export default function Favourites({
   const [cafes, setCafes] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [postsError, setPostsError] = useState('')
   const [page, setPage] = useState(1)
   const [lastPage, setLastPage] = useState(1)
 
-  // Load approved cafes from Laravel
   useEffect(() => {
+    let active = true
+
     async function loadFavorites() {
       try {
         setLoading(true)
         setError('')
-        const result = await favoriteApi.list(page)
-        const favoritePage = result.data
-        setCafes((favoritePage.data || []).map((cafe) => ({
+
+        const [favoriteResult, postsResult] = await Promise.allSettled([
+          favoriteApi.list(page),
+          loadCommunityPosts(),
+        ])
+
+        if (favoriteResult.status === 'rejected') {
+          throw favoriteResult.reason
+        }
+
+        const favoritePage = favoriteResult.value?.data
+        if (!Array.isArray(favoritePage?.data)) {
+          throw new Error('Invalid favourite cafés response.')
+        }
+
+        const favoriteCafes = favoritePage.data.map((cafe) => {
+          const rating = cafe.reviews_avg_rating ?? cafe.rating
+
+          return {
             ...cafe,
             area: cafe.area || cafe.township || '',
             address: cafe.street_address || '',
-            tags: cafe.tags || [],
-            lat: cafe.latitude,
-            lng: cafe.longitude,
-          })))
+            tags: Array.isArray(cafe.tags) ? cafe.tags : [],
+            lat: cafe.latitude == null ? null : Number(cafe.latitude),
+            lng: cafe.longitude == null ? null : Number(cafe.longitude),
+            rating: rating == null ? null : Number(rating),
+          }
+        })
+
+        if (!active) return
+
+        let postsByCafe = new Map()
+        if (postsResult.status === 'fulfilled') {
+          postsByCafe = groupCommunityPostsByCafe(
+            favoriteCafes,
+            postsResult.value
+          )
+          setPostsError('')
+        } else {
+          console.error('Favourites community post loading error:', postsResult.reason)
+          setPostsError('Community photos and post details could not be loaded.')
+        }
+
+        setCafes(favoriteCafes.map((cafe) => ({
+          ...cafe,
+          community_posts: postsByCafe.get(cafe.id) || [],
+        })))
         setLastPage(favoritePage.last_page || 1)
       } catch (err) {
+        if (!active) return
+
         console.error('Favourites loading error:', err)
         setError('Unable to load your favourite cafés. Please try again.')
       } finally {
-        setLoading(false)
+        if (active) setLoading(false)
       }
     }
 
     if (user) loadFavorites()
+
+    return () => {
+      active = false
+    }
   }, [page, user])
 
-  const saved = cafes.filter((cafe) => favourites.includes(cafe.id))
+  const saved = cafes.filter((cafe) =>
+    favourites.some((id) => String(id) === String(cafe.id))
+  )
 
   return (
     <main className="mx-auto min-h-[55vh] w-[min(1180px,92%)] py-14 sm:py-20">
@@ -115,6 +163,11 @@ export default function Favourites({
               </Link>
             </section>
           )}
+          {postsError && (
+            <p role="alert" className="mt-5 text-center text-sm text-amber-700">
+              {postsError}
+            </p>
+          )}
           {lastPage > 1 && <div className="mt-6 flex justify-center gap-3">
             <button disabled={page <= 1} onClick={() => setPage((value) => value - 1)} className="rounded-xl border px-4 py-2 disabled:opacity-40">Previous</button>
             <span className="py-2 text-sm text-stone-600">Page {page} of {lastPage}</span>
@@ -124,4 +177,25 @@ export default function Favourites({
       )}
     </main>
   )
+}
+
+async function loadCommunityPosts() {
+  let page = 1
+  let lastPage = 1
+  const posts = []
+
+  do {
+    const response = await postApi.list(page)
+    const paginator = response?.data
+
+    if (!Array.isArray(paginator?.data)) {
+      throw new Error('Invalid community posts response.')
+    }
+
+    posts.push(...paginator.data)
+    lastPage = paginator.last_page || page
+    page += 1
+  } while (page <= lastPage)
+
+  return posts
 }

@@ -59,6 +59,7 @@ $registerApiRoutes = static function (): void {
         Route::delete('/reviews/{review}', [EngagementController::class, 'deleteReview']);
 
         // COMMUNITY POSTS
+        Route::get('/my/posts', [PostController::class, 'mine']);
         Route::post('/posts', [PostController::class, 'store']);
         Route::match(['put', 'patch'], '/posts/{post}', [PostController::class, 'update']);
         Route::delete('/posts/{post}', [PostController::class, 'destroy']);

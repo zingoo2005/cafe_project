@@ -302,7 +302,9 @@ export default function Explore({
           <div className="mt-5 grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-6 lg:grid-cols-3">
 
             {results.map((cafe) => {
-              const isFavourite = favourites.includes(cafe.id)
+              const isFavourite = favourites.some(
+                (id) => String(id) === String(cafe.id)
+              )
               const cafePosts = (communityPostsByCafe.get(cafe.id) || [])
                 .filter((post) =>
                   selectedTypes.length === 0 ||

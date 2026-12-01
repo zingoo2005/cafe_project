@@ -282,20 +282,24 @@ export default function App() {
       return
     }
 
-    const wasFavourite = favourites.includes(id)
+    const wasFavourite = favourites.some(
+      (favouriteId) => String(favouriteId) === String(id)
+    )
 
     try {
       if (wasFavourite) {
         await favoriteApi.remove(id)
 
         setFavourites((current) =>
-          current.filter((item) => item !== id)
+          current.filter((item) => String(item) !== String(id))
         )
       } else {
         await favoriteApi.add(id)
 
         setFavourites((current) =>
-          current.includes(id) ? current : [...current, id]
+          current.some((item) => String(item) === String(id))
+            ? current
+            : [...current, id]
         )
       }
     } catch (error) {

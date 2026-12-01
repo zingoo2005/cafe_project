@@ -264,7 +264,9 @@ export default function CafeDetail({
   }
 
 
-  const favourite = favourites.includes(cafe.id)
+  const favourite = favourites.some(
+    (id) => String(id) === String(cafe.id)
+  )
 
   const stress = getStressMeta(cafe)
 

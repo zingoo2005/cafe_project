@@ -15,8 +15,11 @@ import {
   X,
   Save,
   Plus,
+  Star,
+  CalendarDays,
 } from "lucide-react";
 import { authApi, mediaUrl, postApi } from "../../api/cafes";
+import { getPostPreviewTags } from "../../utils/postTags";
 
 const readJSON = (key, fallback = null) => {
   try {
@@ -84,6 +87,131 @@ function Avatar({ name, photo, small = false }) {
   );
 }
 
+function ProfilePostCard({ post }) {
+  const images = [...new Set([
+    ...(Array.isArray(post.images) ? post.images : []),
+    post.image,
+  ].filter(Boolean))];
+  const tags = getPostPreviewTags(
+    Array.isArray(post.purposes) ? post.purposes : [],
+    Array.isArray(post.attraction_factors) ? post.attraction_factors : [],
+    4
+  );
+  const statusStyles = {
+    published: "bg-green-100 text-green-800",
+    pending: "bg-amber-100 text-amber-800",
+    rejected: "bg-red-100 text-red-800",
+    removed: "bg-stone-100 text-stone-700",
+  };
+  const status = String(post.status || "published").toLowerCase();
+  const title = post.title || post.cafe_name || "Cafe post";
+  const cafeName = post.cafe?.name || post.cafe_name;
+  const location = post.cafe?.township || post.township;
+  const date = post.created_at
+    ? new Date(post.created_at).toLocaleDateString()
+    : "";
+
+  return (
+    <article className="overflow-hidden rounded-3xl border border-[#eadbcf] bg-white shadow-sm">
+      {images.length > 0 ? (
+        <div className="grid gap-1 bg-[#f3e5d6]">
+          {images.map((image, index) => (
+            <img
+              key={image}
+              src={mediaUrl(image)}
+              alt={`${title} photo ${index + 1}`}
+              className={`w-full object-cover ${index === 0 ? "max-h-80" : "max-h-48"}`}
+            />
+          ))}
+        </div>
+      ) : (
+        <div className="grid h-48 place-items-center bg-[#fbf6f0] text-sm text-[#9b7a62]">
+          No post image
+        </div>
+      )}
+
+      <div className="p-5 sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h3 className="break-words text-xl font-extrabold text-[#493124]">
+              {title}
+            </h3>
+            {cafeName && (
+              <p className="mt-1 text-sm font-semibold text-[#79543c]">
+                {cafeName}
+              </p>
+            )}
+          </div>
+
+          <span className={`rounded-full px-3 py-1 text-xs font-bold capitalize ${statusStyles[status] || "bg-stone-100 text-stone-700"}`}>
+            {status}
+          </span>
+        </div>
+
+        {post.body && (
+          <p className="mt-4 whitespace-pre-line break-words leading-7 text-[#594538]">
+            {post.body}
+          </p>
+        )}
+
+        <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm text-[#8b7768]">
+          {location && (
+            <span className="inline-flex items-center gap-1.5">
+              <MapPin size={16} />
+              {location}
+            </span>
+          )}
+          {post.rating != null && (
+            <span className="inline-flex items-center gap-1.5 font-semibold text-amber-700">
+              <Star size={16} fill="currentColor" />
+              {Number(post.rating).toFixed(1)} / 5
+            </span>
+          )}
+          {date && (
+            <span className="inline-flex items-center gap-1.5">
+              <CalendarDays size={16} />
+              {date}
+            </span>
+          )}
+          {post.category && (
+            <span className="rounded-full bg-[#fbf6f0] px-3 py-1 text-xs font-semibold text-[#79543c]">
+              {post.category}
+            </span>
+          )}
+        </div>
+
+        {(tags.purposes.length > 0 || tags.factors.length > 0) && (
+          <div className="mt-4 flex flex-wrap gap-2">
+            {tags.purposes.map((purpose) => (
+              <span key={purpose} className="rounded-full bg-[#f3e5d6] px-3 py-1 text-xs font-bold text-[#79543c]">
+                {purpose}
+              </span>
+            ))}
+            {tags.factors.map((factor) => (
+              <span key={factor} className="rounded-full border border-[#eadbcf] px-3 py-1 text-xs text-[#8b7768]">
+                {factor}
+              </span>
+            ))}
+            {tags.remainingFactors > 0 && (
+              <span className="rounded-full bg-[#fbf6f0] px-3 py-1 text-xs font-semibold text-[#79543c]">
+                +{tags.remainingFactors} more
+              </span>
+            )}
+          </div>
+        )}
+
+        <Link
+          to={`/community/post/${post.id}`}
+          className="mt-5 inline-flex items-center gap-2 rounded-xl border border-[#79543c] px-4 py-2.5 text-sm font-bold text-[#79543c] transition hover:bg-[#79543c] hover:text-white"
+        >
+          View post
+          <ArrowRight size={16} />
+        </Link>
+      </div>
+    </article>
+  );
+}
+
 export default function Profile({ user, onUserUpdated, favourites = [] }) {
   const navigate = useNavigate();
   const fileInputRef = useRef(null);
@@ -104,6 +232,12 @@ export default function Profile({ user, onUserUpdated, favourites = [] }) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [postCount, setPostCount] = useState(0);
+  const [posts, setPosts] = useState([]);
+  const [postsLoading, setPostsLoading] = useState(true);
+  const [postsError, setPostsError] = useState("");
+  const [postPage, setPostPage] = useState(1);
+  const [postLastPage, setPostLastPage] = useState(1);
+  const userId = user?.id;
 
   const [draft, setDraft] = useState({
     displayName: "",
@@ -113,18 +247,42 @@ export default function Profile({ user, onUserUpdated, favourites = [] }) {
   });
 
   useEffect(() => {
-    if (!user) return;
+    if (userId == null) return;
 
-    postApi.list()
-      .then((response) => {
-        const posts = response.data?.data || [];
-        setPostCount(posts.filter((post) => String(post.user_id) === String(user.id)).length);
-      })
-      .catch((requestError) => {
-        console.error("Unable to load profile post count:", requestError);
-        setPostCount(0);
-      });
-  }, [user, profile]);
+    let active = true;
+
+    async function loadUserPosts() {
+      try {
+        setPostsLoading(true);
+        setPostsError("");
+        const response = await postApi.mine(postPage);
+        const postPageData = response.data;
+
+        if (!Array.isArray(postPageData?.data)) {
+          throw new Error("Invalid profile posts response.");
+        }
+
+        if (active) {
+          setPosts(postPageData.data);
+          setPostCount(postPageData.total ?? postPageData.data.length);
+          setPostLastPage(postPageData.last_page || 1);
+        }
+      } catch (requestError) {
+        if (!active) return;
+
+        console.error("Unable to load profile posts:", requestError);
+        setPostsError(requestError.message || "Unable to load your posts.");
+      } finally {
+        if (active) setPostsLoading(false);
+      }
+    }
+
+    loadUserPosts();
+
+    return () => {
+      active = false;
+    };
+  }, [userId, postPage]);
 
   if (!user) {
     return (
@@ -414,6 +572,85 @@ export default function Profile({ user, onUserUpdated, favourites = [] }) {
               </p>
             </div>
           </div>
+        </section>
+
+        <section className="mt-8" aria-labelledby="profile-posts-title">
+          <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h2 id="profile-posts-title" className="text-2xl font-extrabold text-[#493124]">
+                Your posts
+              </h2>
+              <p className="mt-1 text-sm text-[#8b7768]">
+                {postCount} {postCount === 1 ? "post" : "posts"} you have shared
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => navigate("/community/create")}
+              className="inline-flex items-center gap-2 rounded-xl bg-[#79543c] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#60412f]"
+            >
+              <Plus size={17} />
+              Add Post
+            </button>
+          </div>
+
+          {postsLoading && (
+            <p className="rounded-2xl border border-[#eadbcf] bg-white p-8 text-center text-[#8b7768]">
+              Loading your posts...
+            </p>
+          )}
+
+          {postsError && (
+            <p role="alert" className="rounded-xl bg-red-50 p-4 text-sm text-red-700">
+              {postsError}
+            </p>
+          )}
+
+          {!postsLoading && !postsError && posts.length === 0 && (
+            <div className="rounded-3xl border border-dashed border-[#ddc9b5] bg-white px-6 py-12 text-center">
+              <MessageCircle className="mx-auto text-[#79543c]" size={32} />
+              <h3 className="mt-3 text-lg font-bold text-[#493124]">
+                You haven&apos;t shared any posts yet
+              </h3>
+              <p className="mt-2 text-sm text-[#8b7768]">
+                Your café posts will appear here after you create them.
+              </p>
+            </div>
+          )}
+
+          {!postsLoading && !postsError && posts.length > 0 && (
+            <>
+              <div className="grid gap-5 lg:grid-cols-2">
+                {posts.map((post) => (
+                  <ProfilePostCard key={post.id} post={post} />
+                ))}
+              </div>
+
+              {postLastPage > 1 && (
+                <div className="mt-6 flex items-center justify-center gap-4">
+                  <button
+                    type="button"
+                    disabled={postPage <= 1}
+                    onClick={() => setPostPage((current) => current - 1)}
+                    className="rounded-xl border border-[#ddc9b5] px-4 py-2 text-sm font-semibold text-[#79543c] disabled:opacity-40"
+                  >
+                    Previous
+                  </button>
+                  <span className="text-sm text-[#8b7768]">
+                    Page {postPage} of {postLastPage}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={postPage >= postLastPage}
+                    onClick={() => setPostPage((current) => current + 1)}
+                    className="rounded-xl border border-[#ddc9b5] px-4 py-2 text-sm font-semibold text-[#79543c] disabled:opacity-40"
+                  >
+                    Next
+                  </button>
+                </div>
+              )}
+            </>
+          )}
         </section>
 
         <section className="mt-7 grid gap-5 md:grid-cols-2">

@@ -218,6 +218,9 @@ export const postApi = {
   list: (page = 1) =>
     apiRequest(`/posts?page=${page}`),
 
+  mine: (page = 1) =>
+    apiRequest(`/my/posts?page=${page}`),
+
   show: (id) =>
     apiRequest(`/posts/${id}`),
 
